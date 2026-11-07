@@ -12,3 +12,16 @@ class CustomerRegisterRequest(BaseModel):
 class CustomerRegisterResponse(BaseModel):
     message: str
     email: EmailStr
+
+ # 3. Email Verification Request Body
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr = Field(..., description="Registered email address")
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit verification code")  
+
+# 4. Final User Public Response 
+class UserPublicResponse(BaseModel):
+    id: str
+    email: EmailStr
+    name: str
+    role: str
+    email_verified: bool    

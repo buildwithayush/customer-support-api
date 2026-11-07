@@ -12,7 +12,10 @@ from customer_support_management_api.core.security import (
 )
 from customer_support_management_api.models.user_model import User
 from customer_support_management_api.models.verification_model import EmailVerification
-from customer_support_management_api.schemas.auth_schema import CustomerRegisterRequest
+from customer_support_management_api.schemas.auth_schema import (
+    CustomerRegisterRequest,
+    VerifyEmailRequest,
+)
 
 
 async def register_customer_staging(
@@ -69,3 +72,62 @@ async def register_customer_staging(
 
     # Return the plain OTP so the email service can send it to the customer
     return staging_record, plain_otp
+
+
+async def verify_customer_email(
+    db: AsyncSession,
+    verify_in: VerifyEmailRequest,
+) -> User:
+    """
+    1. Search for the record in the staging table.
+    2. Verify the expiration time and OTP hash.
+    3. Save the customer in the main `users` table.
+    4. Delete the record from the staging table in an atomic transaction.
+    """
+    # 1. Fetch the staging record
+    query = select(EmailVerification).where(EmailVerification.email == verify_in.email)
+    staging_record = (await db.execute(query)).scalar_one_or_none()
+
+    if not staging_record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No pending verification found for this email",
+        )
+
+    # 2. Check whether the OTP has expired
+    current_time = datetime.now(UTC)
+    if current_time > staging_record.expires_at:
+        # Delete the expired record from the staging table
+        await db.delete(staging_record)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP has expired. Please register again.",
+        )
+
+    # 3. Match the OTP by comparing hashes
+    input_otp_hash = hash_otp(verify_in.otp)
+    if input_otp_hash != staging_record.otp_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OTP",
+        )
+
+    # 4. Create a permanent user
+    new_user = User(
+        email=staging_record.email,
+        name=staging_record.name,
+        password_hash=staging_record.password_hash,
+        role="customer",
+        email_verified=True,
+    )
+    db.add(new_user)
+
+    # 5. Delete the staging record
+    await db.delete(staging_record)
+
+    # 6. Commit both operations atomically
+    await db.commit()
+    await db.refresh(new_user)
+
+    return new_user

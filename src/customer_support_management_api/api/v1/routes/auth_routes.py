@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
+
+from customer_support_management_api.services.email_service import send_otp_email
 
 router = APIRouter()
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +21,7 @@ from customer_support_management_api.services import auth_service
 )
 async def register_customer(
     register_in: CustomerRegisterRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ):
     """
@@ -34,6 +37,12 @@ async def register_customer(
 
     print(f"\n[DEV LOG] OTP for {staging_record.email}: {plain_otp}\n")
 
+    background_tasks.add_task(
+        send_otp_email,
+        recipient_email=staging_record.email,
+        otp=plain_otp,
+        user_name=staging_record.name,
+    )
     return CustomerRegisterResponse(
         message="Verification OTP sent to your email. Please verify to complete registration.",
         email=staging_record.email,

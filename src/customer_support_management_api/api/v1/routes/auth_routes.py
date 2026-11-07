@@ -1,0 +1,40 @@
+from fastapi import APIRouter, Depends, status
+
+router = APIRouter()
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from customer_support_management_api.core.database import get_db
+from customer_support_management_api.schemas.auth_schema import (
+    CustomerRegisterRequest,
+    CustomerRegisterResponse,
+)
+from customer_support_management_api.services import auth_service
+
+
+@router.post(
+    "/register",
+    response_model=CustomerRegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new customer (Pending Email Verification)",
+)
+async def register_customer(
+    register_in: CustomerRegisterRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """
+    Customer registration endpoint:
+    1. Validates input schema (email, name, password)
+    2. Hashes password & creates secure 6-digit OTP
+    3. Saves record to `email_verifications` staging table
+    4. Returns confirmation message (OTP email dispatch hook)
+    """
+    staging_record, plain_otp = await auth_service.register_customer_staging(
+        db=db, register_in=register_in
+    )
+
+    print(f"\n[DEV LOG] OTP for {staging_record.email}: {plain_otp}\n")
+
+    return CustomerRegisterResponse(
+        message="Verification OTP sent to your email. Please verify to complete registration.",
+        email=staging_record.email,
+    )

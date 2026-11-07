@@ -9,6 +9,8 @@ from customer_support_management_api.core.database import get_db
 from customer_support_management_api.schemas.auth_schema import (
     CustomerRegisterRequest,
     CustomerRegisterResponse,
+    UserPublicResponse,
+    VerifyEmailRequest,
 )
 from customer_support_management_api.services import auth_service
 
@@ -46,4 +48,28 @@ async def register_customer(
     return CustomerRegisterResponse(
         message="Verification OTP sent to your email. Please verify to complete registration.",
         email=staging_record.email,
+    )
+
+
+@router.post(
+    "/verify-email",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify OTP and complete customer registration",
+)
+async def verify_email(
+    verify_in: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """
+    Verify the OTP, delete the record from the staging table,
+    and permanently register the customer in the users table.
+    """
+    user = await auth_service.verify_customer_email(db=db, verify_in=verify_in)
+    return UserPublicResponse(
+        id=str(user.id),
+        email=user.email,
+        name=user.name,
+        role=user.role,
+        email_verified=user.email_verified,
     )

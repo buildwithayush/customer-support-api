@@ -24,4 +24,10 @@ class UserPublicResponse(BaseModel):
     email: EmailStr
     name: str
     role: str
-    email_verified: bool    
+    email_verified: bool
+
+class VerifyEmailResponse(BaseModel):
+    message: str
+    access_token: str
+    token_type: str = "bearer"
+    user: UserPublicResponse    

@@ -30,4 +30,16 @@ class VerifyEmailResponse(BaseModel):
     message: str
     access_token: str
     token_type: str = "bearer"
-    user: UserPublicResponse    
+    user: UserPublicResponse  
+
+# Login Request 
+class CustomerLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+
+
+# Token Output
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"    
+

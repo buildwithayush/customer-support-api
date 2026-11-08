@@ -1,6 +1,12 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from sqlalchemy import select
 
-from customer_support_management_api.core.security import create_access_token
+from customer_support_management_api.api.v1.deps import get_current_user
+from customer_support_management_api.core.security import (
+    create_access_token,
+    verify_password,
+)
+from customer_support_management_api.models.user_model import User
 from customer_support_management_api.services.email_service import send_otp_email
 
 router = APIRouter()
@@ -8,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.core.database import get_db
 from customer_support_management_api.schemas.auth_schema import (
+    CustomerLoginRequest,
     CustomerRegisterRequest,
     CustomerRegisterResponse,
+    TokenResponse,
     UserPublicResponse,
     VerifyEmailRequest,
     VerifyEmailResponse,
@@ -90,4 +98,62 @@ async def verify_email(
             role=user.role,
             email_verified=user.email_verified,
         ),
+    )
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Login with email and password to get JWT",
+)
+async def login(
+    login_in: CustomerLoginRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """Verify the email and password, then return a new JWT."""
+    query = select(User).where(User.email == login_in.email)
+    user = (await db.execute(query)).scalar_one_or_none()
+
+    # The user does not exist or the password is incorrect.
+    if not user or not verify_password(login_in.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    # Check whether the user's email has been verified.
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email before logging in",
+        )
+
+    # JWT generation
+    token_payload = {
+        "sub": str(user.id),
+        "role": user.role,
+        "email": user.email,
+    }
+    token = create_access_token(data=token_payload)
+
+    return TokenResponse(access_token=token, token_type="bearer")
+
+
+@router.get(
+    "/me",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get current logged-in user profile (Protected)",
+)
+async def get_my_profile(
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    """Return the profile for requests with a valid JWT."""
+    return UserPublicResponse(
+        id=str(current_user.id),
+        email=current_user.email,
+        name=current_user.name,
+        role=current_user.role,
+        email_verified=current_user.email_verified,
     )

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 
-from customer_support_management_api.api.v1.deps import get_current_user
+from customer_support_management_api.api.v1.deps import get_current_user, require_roles
 from customer_support_management_api.core.security import (
     create_access_token,
     verify_password,
@@ -156,4 +156,42 @@ async def get_my_profile(
         name=current_user.name,
         role=current_user.role,
         email_verified=current_user.email_verified,
+    )
+
+
+@router.get(
+    "/agent-dashboard",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get current logged-in agent profile (Protected)",
+)
+async def agent_dashboard(
+    current_agent: User = Depends(require_roles("agent")),  # noqa: B008
+):
+    """Sirf role='agent' wale users hi is endpoint ko access kar sakte hain."""
+    return UserPublicResponse(
+        id=str(current_agent.id),
+        email=current_agent.email,
+        name=current_agent.name,
+        role=current_agent.role,
+        email_verified=current_agent.email_verified,
+    )
+
+
+@router.get(
+    "/admin-dashboard",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Admin only super-protected dashboard (RBAC)",
+)
+async def admin_dashboard(
+    current_admin: User = Depends(require_roles("admin")),  # noqa: B008
+):
+    """Sirf role='admin' wale users hi is endpoint ko access kar sakte hain."""
+    return UserPublicResponse(
+        id=str(current_admin.id),
+        email=current_admin.email,
+        name=current_admin.name,
+        role=current_admin.role,
+        email_verified=current_admin.email_verified,
     )

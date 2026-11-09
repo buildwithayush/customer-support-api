@@ -12,7 +12,7 @@ class User(Base):
     __tablename__ = "users"
 
     __table_args__ = (
-        CheckConstraint("role IN ('customer', 'agent')", name="check_user_role"),
+        CheckConstraint("role IN ('customer', 'agent', 'admin')", name="check_user_role"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

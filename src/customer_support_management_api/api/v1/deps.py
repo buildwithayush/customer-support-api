@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Callable
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -19,7 +20,7 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security_scheme),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> User:
-    """Header se Bearer token decode karke DB se user return karta hai."""
+    """Decode the bearer token from the authorization header and return the user from the database."""
     token = credentials.credentials
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -46,3 +47,22 @@ async def get_current_user(
         raise credentials_exception
 
     return user
+
+
+def require_roles(*allowed_roles: str) -> Callable:
+    """
+    Role-Based Access Control (RBAC) Dependency Factory.
+    Checks if the currently authenticated user has one of the allowed roles.
+    """
+
+    async def role_verifier(
+        current_user: User = Depends(get_current_user),  # noqa: B008
+    ) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: You do not have sufficient permissions",
+            )
+        return current_user
+
+    return role_verifier

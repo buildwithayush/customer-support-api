@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
@@ -35,12 +36,17 @@ async def register_customer_staging(
             detail="Email is already registered",
         )
 
-    # 2. Hash the password using Argon2id for secure storage
-    pwd_hash = hash_password(register_in.password)
+    
 
-    # 3. Generate OTP, hash it, and set the expiration time
+    # 1  Generate OTP, hash it, and set the expiration time
     plain_otp = generate_otp()
-    otp_hashed = hash_otp(plain_otp)
+
+    # 2. Hash the password using Argon2id for secure storage
+    # 3  Hash the Otp 
+    pwd_hash, otp_hashed = await asyncio.gather(
+        asyncio.to_thread(hash_password, register_in.password),
+        asyncio.to_thread(hash_otp, plain_otp)
+    )
     expires_at = datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRY_MINUTES)
 
     # 4. Check if the email already exists in the staging table and update or insert accordingly
@@ -106,7 +112,7 @@ async def verify_customer_email(
         )
 
     # 3. Match the OTP by comparing hashes
-    input_otp_hash = hash_otp(verify_in.otp)
+    input_otp_hash = await asyncio.to_thread(hash_otp, verify_in.otp)
     if input_otp_hash != staging_record.otp_hash:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

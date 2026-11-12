@@ -7,7 +7,10 @@ class Settings(BaseSettings):
     SECRET_KEY : str = ''
     ALGORITHM : str = ''
     ACCESS_TOKEN_EXPIRE_MINUTES : int = 60
-    
+    DATABASE_POOL_SIZE: int = 20
+    DATABASE_MAX_OVERFLOW: int = 20
+    DATABASE_POOL_TIMEOUT: int = 30
+
     # Mail Settings
     MAIL_SERVER: str = "localhost"
     MAIL_PORT: int = 1025

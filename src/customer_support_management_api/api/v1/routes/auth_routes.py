@@ -1,0 +1,197 @@
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from sqlalchemy import select
+
+from customer_support_management_api.api.v1.deps import get_current_user, require_roles
+from customer_support_management_api.core.security import (
+    create_access_token,
+    verify_password,
+)
+from customer_support_management_api.models.user_model import User
+from customer_support_management_api.services.email_service import send_otp_email
+
+router = APIRouter()
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from customer_support_management_api.core.database import get_db
+from customer_support_management_api.schemas.auth_schema import (
+    CustomerLoginRequest,
+    CustomerRegisterRequest,
+    CustomerRegisterResponse,
+    TokenResponse,
+    UserPublicResponse,
+    VerifyEmailRequest,
+    VerifyEmailResponse,
+)
+from customer_support_management_api.services import auth_service
+
+
+@router.post(
+    "/register",
+    response_model=CustomerRegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new customer (Pending Email Verification)",
+)
+async def register_customer(
+    register_in: CustomerRegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """
+    Register a customer by validating input, hashing the password, and generating
+    a secure six-digit OTP.
+
+    The pending registration is saved to the `email_verifications` staging table,
+    and an OTP email is queued for delivery.
+    """
+    staging_record, plain_otp = await auth_service.register_customer_staging(
+        db=db, register_in=register_in
+    )
+
+    print(f"\n[DEV LOG] OTP for {staging_record.email}: {plain_otp}\n")
+
+    background_tasks.add_task(
+        send_otp_email,
+        recipient_email=staging_record.email,
+        otp=plain_otp,
+        user_name=staging_record.name,
+    )
+    return CustomerRegisterResponse(
+        message="Verification OTP sent to your email. Please verify to complete registration.",
+        email=staging_record.email,
+    )
+
+
+@router.post(
+    "/verify-email",
+    response_model=VerifyEmailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify OTP and complete registration (Returns JWT Access Token)",
+)
+async def verify_email(
+    verify_in: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """
+    Verify the OTP, remove the staging record, create the user, and return a JWT
+    for dashboard access.
+    """
+    # Verify the email and create the user while cleaning up the staging record.
+    user = await auth_service.verify_customer_email(db=db, verify_in=verify_in)
+
+    # Generate a JWT for the newly verified user.
+    token_payload = {
+        "sub": str(user.id),
+        "role": user.role,
+        "email": user.email,
+    }
+    access_token = create_access_token(data=token_payload)
+
+    # Return the user details and access token.
+    return VerifyEmailResponse(
+        message="Email verified successfully. Welcome to Support Desk!",
+        access_token=access_token,
+        token_type="bearer",
+        user=UserPublicResponse(
+            id=str(user.id),
+            email=user.email,
+            name=user.name,
+            role=user.role,
+            email_verified=user.email_verified,
+        ),
+    )
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Login with email and password to get JWT",
+)
+async def login(
+    login_in: CustomerLoginRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    """Verify the email and password, then return a new JWT."""
+    query = select(User).where(User.email == login_in.email)
+    user = (await db.execute(query)).scalar_one_or_none()
+
+    # The user does not exist or the password is incorrect.
+    if not user or not verify_password(login_in.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    # Check whether the user's email has been verified.
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email before logging in",
+        )
+
+    # JWT generation
+    token_payload = {
+        "sub": str(user.id),
+        "role": user.role,
+        "email": user.email,
+    }
+    token = create_access_token(data=token_payload)
+
+    return TokenResponse(access_token=token, token_type="bearer")
+
+
+@router.get(
+    "/me",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get current logged-in user profile (Protected)",
+)
+async def get_my_profile(
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    """Return the profile for requests with a valid JWT."""
+    return UserPublicResponse(
+        id=str(current_user.id),
+        email=current_user.email,
+        name=current_user.name,
+        role=current_user.role,
+        email_verified=current_user.email_verified,
+    )
+
+
+@router.get(
+    "/agent-dashboard",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get current logged-in agent profile (Protected)",
+)
+async def agent_dashboard(
+    current_agent: User = Depends(require_roles("agent")),  # noqa: B008
+):
+    """Sirf role='agent' wale users hi is endpoint ko access kar sakte hain."""
+    return UserPublicResponse(
+        id=str(current_agent.id),
+        email=current_agent.email,
+        name=current_agent.name,
+        role=current_agent.role,
+        email_verified=current_agent.email_verified,
+    )
+
+
+@router.get(
+    "/admin-dashboard",
+    response_model=UserPublicResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Admin only super-protected dashboard (RBAC)",
+)
+async def admin_dashboard(
+    current_admin: User = Depends(require_roles("admin")),  # noqa: B008
+):
+    """Sirf role='admin' wale users hi is endpoint ko access kar sakte hain."""
+    return UserPublicResponse(
+        id=str(current_admin.id),
+        email=current_admin.email,
+        name=current_admin.name,
+        role=current_admin.role,
+        email_verified=current_admin.email_verified,
+    )

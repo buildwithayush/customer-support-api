@@ -1,0 +1,79 @@
+name: Backend CI Pipeline
+
+# 1. Trigger: Run pipeline on push or pull request to main or develop branches
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test-and-migrate:
+    runs-on: ubuntu-latest
+
+    # 2. Ephemeral PostgreSQL 17 Database Container for CI testing
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: ticket_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    # 3. CI Environment Variables (Mirrors `.env.example`)
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:testpassword@localhost:5432/ticket_db
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:testpassword@localhost:5432/ticket_test_db
+      SECRET_KEY: ci-super-secret-jwt-key-for-testing-only
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 60
+      OTP_EXPIRY_MINUTES: 10
+      MAIL_SERVER: localhost
+      MAIL_PORT: 1025
+      MAIL_FROM: noreply@supportdesk.local
+
+    steps:
+      # Step A: Checkout repository code
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # Step B: Install `uv` package manager & Python 3.12
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      # Step C: Install exact locked dependencies from `uv.lock`
+      - name: Install Dependencies
+        run: uv sync --frozen
+
+      # Step D: Install PostgreSQL client tools (required for psql command)
+      - name: Install PostgreSQL Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      # Step E: Create `ticket_test_db` inside the Postgres service container
+      - name: Create Test Database
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          psql -h localhost -U postgres -c "CREATE DATABASE ticket_test_db;"
+
+      # Step F: Essential Check 1 — Verify Alembic Migrations on fresh DB
+      - name: Verify Alembic Migrations
+        run: uv run alembic upgrade head
+
+      # Step G: Essential Check 2 — Run Automated Pytest Suite
+      - name: Run Pytest Suite
+        run: uv run pytest -v

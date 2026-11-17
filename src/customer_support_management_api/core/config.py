@@ -4,8 +4,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     DATABASE_URL: str = ''
     TEST_DATABASE_URL: str = ''
-    OTP_EXPIRY_MINUTES:int = 0
-    SECRET_KEY : str = ''
+    OTP_EXPIRY_MINUTES: int = 10
+    SECRET_KEY: str = ''
     ALGORITHM : str = ''
     ACCESS_TOKEN_EXPIRE_MINUTES : int = 60
     DATABASE_POOL_SIZE: int = 20

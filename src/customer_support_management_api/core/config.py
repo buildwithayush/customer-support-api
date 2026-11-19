@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     MAIL_PORT: int = 1025
     MAIL_FROM: str = "noreply@supportdesk.local"
 
+    # MinIO S3 Settings
+    STORAGE_ENDPOINT: str = "minio:9000"
+    STORAGE_PUBLIC_URL: str = "http://localhost:9000"
+    STORAGE_ACCESS_KEY: str = "minioadmin"
+    STORAGE_SECRET_KEY: str = "miniopassword"
+    STORAGE_BUCKET_NAME: str = "ticket-attachments"
+    STORAGE_TEST_BUCKET_NAME: str = "ticket-attachments-test"
+    STORAGE_SECURE: bool = False
+
     model_config = SettingsConfigDict(env_file = '.env',extra='ignore')
 
 settings = Settings()    

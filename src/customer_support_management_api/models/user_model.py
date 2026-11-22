@@ -3,16 +3,19 @@ from datetime import datetime
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, String, text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from customer_support_management_api.core.database import Base
+from customer_support_management_api.models.ticket_model import Ticket
 
 
 class User(Base):
     __tablename__ = "users"
 
     __table_args__ = (
-        CheckConstraint("role IN ('customer', 'agent', 'admin')", name="check_user_role"),
+        CheckConstraint(
+            "role IN ('customer', 'agent', 'admin')", name="check_user_role"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -37,4 +40,19 @@ class User(Base):
         nullable=False,
         server_default=text("now()"),
         onupdate=datetime.now,
+    )
+    created_tickets: Mapped[list[Ticket]] = relationship(
+        "Ticket",
+        foreign_keys="Ticket.customer_id",
+        back_populates="customer",
+    )
+    assigned_tickets: Mapped[list[Ticket]] = relationship(
+        "Ticket",
+        foreign_keys="Ticket.assigned_agent_id",
+        back_populates="assigned_agent",
+    )
+    closed_tickets: Mapped[list[Ticket]] = relationship(
+        "Ticket",
+        foreign_keys="Ticket.closed_by_admin_id",
+        back_populates="closed_by_admin",
     )

@@ -24,6 +24,7 @@ internal_minio_client = Minio(
     access_key=settings.STORAGE_ACCESS_KEY,
     secret_key=settings.STORAGE_SECRET_KEY,
     secure=settings.STORAGE_SECURE,
+    region=settings.STORAGE_REGION,
 )
 
 # 2. Public S3 client for browser presigned URLs with the exact Host header signature.
@@ -36,6 +37,7 @@ public_minio_client = Minio(
     access_key=settings.STORAGE_ACCESS_KEY,
     secret_key=settings.STORAGE_SECRET_KEY,
     secure=_public_secure,
+    region=settings.STORAGE_REGION,
 )
 
 

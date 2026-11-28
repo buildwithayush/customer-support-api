@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     STORAGE_BUCKET_NAME: str = "ticket-attachments"
     STORAGE_TEST_BUCKET_NAME: str = "ticket-attachments-test"
     STORAGE_SECURE: bool = False
+    STORAGE_REGION: str = "ap-south-1"
 
     model_config = SettingsConfigDict(env_file = '.env',extra='ignore')
 

@@ -1,14 +1,25 @@
+import io
 from collections.abc import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from minio.deleteobjects import DeleteObject
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from customer_support_management_api.api.v1.routes import auth_routes
 from customer_support_management_api.core.config import settings
 from customer_support_management_api.core.database import Base, get_db
+from customer_support_management_api.core.security import (
+    create_access_token,
+    hash_password,
+)
 from customer_support_management_api.main import app
+from customer_support_management_api.models.user_model import User
+from customer_support_management_api.services.storage_service import (
+    internal_minio_client,
+)
 
 # 1. Isolated test engine
 test_engine = create_async_engine(
@@ -79,3 +90,64 @@ async def client():
         yield ac
 
     app.dependency_overrides.clear()
+
+
+# 6. Isolated MinIO test bucket with automatic cleanup for every test
+@pytest.fixture(autouse=True)
+def isolate_test_minio_bucket():
+    test_bucket = settings.STORAGE_TEST_BUCKET_NAME
+    if not internal_minio_client.bucket_exists(test_bucket):
+        internal_minio_client.make_bucket(test_bucket)
+
+    original_bucket = settings.STORAGE_BUCKET_NAME
+    settings.STORAGE_BUCKET_NAME = test_bucket
+
+    yield test_bucket
+
+    # Teardown: Delete all uploaded objects from the test bucket
+    objects = [
+        DeleteObject(obj.object_name)
+        for obj in internal_minio_client.list_objects(test_bucket, recursive=True)
+        if obj.object_name is not None
+    ]
+    if objects:
+        list(internal_minio_client.remove_objects(test_bucket, objects))
+
+    settings.STORAGE_BUCKET_NAME = original_bucket
+
+
+# 7. Real valid PNG image bytes fixture (for Pillow and MinIO tests)
+@pytest.fixture
+def valid_image_bytes() -> bytes:
+    img = Image.new("RGB", (120, 120), color=(45, 110, 220))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# 8. Reusable User + Auth Header Factory Fixture
+@pytest.fixture
+def create_actor(db_session: AsyncSession):
+    async def _factory(
+        email: str,
+        role: str = "customer",
+        name: str | None = None,
+    ) -> tuple[User, dict[str, str]]:
+        user = User(
+            name=name or f"{role.capitalize()} User",
+            email=email,
+            password_hash=hash_password("StrongPass123"),
+            role=role,
+            email_verified=True,
+        )
+        db_session.add(user)
+        await db_session.commit()
+        await db_session.refresh(user)
+
+        token = create_access_token(
+            data={"sub": str(user.id), "role": user.role, "email": user.email}
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        return user, headers
+
+    return _factory

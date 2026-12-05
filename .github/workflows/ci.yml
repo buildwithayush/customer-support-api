@@ -11,7 +11,7 @@ jobs:
   test-and-migrate:
     runs-on: ubuntu-latest
 
-    # 2. Ephemeral PostgreSQL 17 Database Container for CI testing
+    # 1. Ephemeral PostgreSQL 17 Database Container for CI testing
     services:
       postgres:
         image: postgres:17-alpine
@@ -27,6 +27,21 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+    # 2. MinIO S3 Service
+      minio:
+        image: ghcr.io/buildwithayush/minio:latest
+        command: server /data
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: miniopassword
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "mc ready local"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5      
+
     # 3. CI Environment Variables (Mirrors `.env.example`)
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:testpassword@localhost:5432/ticket_db
@@ -38,6 +53,15 @@ jobs:
       MAIL_SERVER: localhost
       MAIL_PORT: 1025
       MAIL_FROM: noreply@supportdesk.local
+
+      # MinIO CI Credentials
+      STORAGE_ENDPOINT: localhost:9000
+      STORAGE_PUBLIC_URL: http://localhost:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: miniopassword
+      STORAGE_BUCKET_NAME: ticket-attachments
+      STORAGE_TEST_BUCKET_NAME: ticket-attachments-test
+      STORAGE_SECURE: "false"
 
     steps:
       # Step A: Checkout repository code

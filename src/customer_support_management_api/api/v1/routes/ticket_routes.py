@@ -17,7 +17,7 @@ from customer_support_management_api.schemas.ticket_schema import (
 )
 from customer_support_management_api.services import ticket_service
 
-router = APIRouter(prefix="/tickets", tags=["Tickets"])
+router = APIRouter()
 
 
 def _clean_upload_files(files: list[UploadFile] | None) -> list[UploadFile]:

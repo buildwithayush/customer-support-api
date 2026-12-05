@@ -29,7 +29,7 @@ jobs:
 
     # 2. MinIO S3 Service
       minio:
-        image: minio/minio:latest
+        image: quay.io/minio/minio:latest
         command: server /data
         env:
           MINIO_ROOT_USER: minioadmin

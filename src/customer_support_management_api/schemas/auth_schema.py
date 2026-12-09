@@ -43,3 +43,44 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"    
 
+# ==========================================
+# AGENT INVITE & ONBOARDING SCHEMAS
+# ==========================================
+
+class AgentInviteRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100, examples=["Ayush Umrao"])
+    email: EmailStr = Field(..., examples=["ayush.agent@supportdesk.local"])
+
+
+class AgentAcceptInviteRequest(BaseModel):
+    email: EmailStr = Field(..., examples=["ayushq.agent@supportdesk.local"])
+    otp: str = Field(..., min_length=6, max_length=6, examples=["482910"])
+    password: str = Field(..., min_length=8, max_length=128, examples=["AgentPass@123"])
+
+
+class AgentStatusResponse(BaseModel):
+    id: str
+    name: str
+    email: EmailStr
+    role: str
+    is_active: bool
+    released_tickets_count: int = 0
+    message: str
+
+
+# ==========================================
+# FORGOT & RESET PASSWORD SCHEMAS
+# ==========================================
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., examples=["rahul@example.com"])
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., examples=["rahul@example.com"])
+    otp: str = Field(..., min_length=6, max_length=6, examples=["918273"])
+    new_password: str = Field(..., min_length=8, max_length=128, examples=["NewStrongPass@123"])
+
+
+class GenericMessageResponse(BaseModel):
+    message: str

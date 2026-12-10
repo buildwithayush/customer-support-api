@@ -1,20 +1,29 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.core.config import settings
 from customer_support_management_api.core.security import (
+    create_access_token,
     generate_otp,
     hash_otp,
     hash_password,
 )
+from customer_support_management_api.models.ticket_model import Ticket
 from customer_support_management_api.models.user_model import User
 from customer_support_management_api.models.verification_model import EmailVerification
 from customer_support_management_api.schemas.auth_schema import (
+    AgentAcceptInviteRequest,
+    AgentInviteRequest,
+    AgentStatusResponse,
     CustomerRegisterRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    TokenResponse,
     VerifyEmailRequest,
 )
 
@@ -36,16 +45,14 @@ async def register_customer_staging(
             detail="Email is already registered",
         )
 
-    
-
     # 1  Generate OTP, hash it, and set the expiration time
     plain_otp = generate_otp()
 
     # 2. Hash the password using Argon2id for secure storage
-    # 3  Hash the Otp 
+    # 3  Hash the Otp
     pwd_hash, otp_hashed = await asyncio.gather(
         asyncio.to_thread(hash_password, register_in.password),
-        asyncio.to_thread(hash_otp, plain_otp)
+        asyncio.to_thread(hash_otp, plain_otp),
     )
     expires_at = datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRY_MINUTES)
 
@@ -58,6 +65,8 @@ async def register_customer_staging(
     if staging_record:
         # Update existing staging record
         staging_record.name = register_in.name
+        staging_record.purpose = "REGISTER_CUSTOMER"
+        staging_record.role = "customer"
         staging_record.password_hash = pwd_hash
         staging_record.otp_hash = otp_hashed
         staging_record.expires_at = expires_at
@@ -66,6 +75,8 @@ async def register_customer_staging(
         staging_record = EmailVerification(
             email=register_in.email,
             name=register_in.name,
+            purpose="REGISTER_CUSTOMER",
+            role="customer",
             password_hash=pwd_hash,
             otp_hash=otp_hashed,
             expires_at=expires_at,
@@ -91,7 +102,10 @@ async def verify_customer_email(
     4. Delete the record from the staging table in an atomic transaction.
     """
     # 1. Fetch the staging record
-    query = select(EmailVerification).where(EmailVerification.email == verify_in.email)
+    query = select(EmailVerification).where(
+        EmailVerification.email == verify_in.email,
+        EmailVerification.purpose == "REGISTER_CUSTOMER",
+    )
     staging_record = (await db.execute(query)).scalar_one_or_none()
 
     if not staging_record:
@@ -137,3 +151,287 @@ async def verify_customer_email(
     await db.refresh(new_user)
 
     return new_user
+
+
+# ==========================================
+#  ADMIN INVITE AGENT & ACCEPT INVITE
+# ==========================================
+
+
+async def invite_agent_staging(
+    db: AsyncSession,
+    invite_in: AgentInviteRequest,
+) -> tuple[EmailVerification, str]:
+    """Stage an agent invitation and return the plain OTP for email delivery."""
+    existing_user = (
+        await db.execute(select(User).where(User.email == invite_in.email))
+    ).scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A user with this email already exists.",
+        )
+
+    plain_otp = generate_otp()
+
+    otp_hash = await asyncio.to_thread(hash_otp, plain_otp)
+    expires_at = datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRY_MINUTES)
+
+    staging = (
+        await db.execute(
+            select(EmailVerification).where(EmailVerification.email == invite_in.email)
+        )
+    ).scalar_one_or_none()
+
+    if staging:
+        staging.name = invite_in.name.strip()
+        staging.purpose = "AGENT_INVITE"
+        staging.role = "agent"
+        staging.password_hash = ""
+        staging.otp_hash = otp_hash
+        staging.expires_at = expires_at
+    else:
+        staging = EmailVerification(
+            email=invite_in.email,
+            name=invite_in.name.strip(),
+            purpose="AGENT_INVITE",
+            role="agent",
+            password_hash="",
+            otp_hash=otp_hash,
+            expires_at=expires_at,
+        )
+        db.add(staging)
+
+    await db.commit()
+    await db.refresh(staging)
+    return staging, plain_otp
+
+
+async def accept_agent_invite(
+    db: AsyncSession,
+    accept_in: AgentAcceptInviteRequest,
+) -> TokenResponse:
+    """Verify the agent invitation OTP and create an active agent account."""
+    staging = (
+        await db.execute(
+            select(EmailVerification).where(
+                EmailVerification.email == accept_in.email,
+                EmailVerification.purpose == "AGENT_INVITE",
+            )
+        )
+    ).scalar_one_or_none()
+
+    if not staging:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid invite or no pending invitation found for this email.",
+        )
+
+    now = datetime.now(UTC)
+    expires_at = (
+        staging.expires_at.replace(tzinfo=UTC)
+        if staging.expires_at.tzinfo is None
+        else staging.expires_at
+    )
+    if now > expires_at:
+        await db.delete(staging)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invitation code has expired. Please ask admin to re-invite.",
+        )
+
+    input_otp_hash = await asyncio.to_thread(hash_otp, accept_in.otp)
+    if input_otp_hash != staging.otp_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code.",
+        )
+
+    new_agent = User(
+        name=staging.name,
+        email=staging.email,
+        password_hash=await asyncio.to_thread(hash_password, accept_in.password),
+        role="agent",
+        email_verified=True,
+        is_active=True,
+    )
+    db.add(new_agent)
+    await db.delete(staging)
+    await db.commit()
+    await db.refresh(new_agent)
+
+    access_token = create_access_token(
+        data={
+            "sub": str(new_agent.id),
+            "role": new_agent.role,
+            "email": new_agent.email,
+        }
+    )
+    return TokenResponse(access_token=access_token)
+
+
+# ==========================================
+#  FORGOT & RESET PASSWORD
+# ==========================================
+
+
+async def request_password_reset(
+    db: AsyncSession,
+    forgot_in: ForgotPasswordRequest,
+) -> tuple[User | None, str | None]:
+    """
+    Save a password-reset OTP for an active user.
+    Return no user or OTP when the account is missing or inactive.
+    """
+    user = (
+        await db.execute(select(User).where(User.email == forgot_in.email))
+    ).scalar_one_or_none()
+
+    if not user or not user.is_active:
+        return None, None
+
+    plain_otp = generate_otp()
+    otp_hash = await asyncio.to_thread(hash_otp, plain_otp)
+    expires_at = datetime.now(UTC) + timedelta(minutes=settings.OTP_EXPIRY_MINUTES)
+
+    staging = (
+        await db.execute(
+            select(EmailVerification).where(EmailVerification.email == user.email)
+        )
+    ).scalar_one_or_none()
+
+    if staging:
+        staging.name = user.name
+        staging.purpose = "RESET_PASSWORD"
+        staging.role = "agent" if user.role == "agent" else "customer"
+        staging.password_hash = ""
+        staging.otp_hash = otp_hash
+        staging.expires_at = expires_at
+    else:
+        staging = EmailVerification(
+            email=user.email,
+            name=user.name,
+            purpose="RESET_PASSWORD",
+            role="agent" if user.role == "agent" else "customer",
+            password_hash="",
+            otp_hash=otp_hash,
+            expires_at=expires_at,
+        )
+        db.add(staging)
+
+    await db.commit()
+    return user, plain_otp
+
+
+async def reset_user_password(
+    db: AsyncSession,
+    reset_in: ResetPasswordRequest,
+) -> None:
+    """Verify the reset OTP and update the user's password with Argon2id."""
+    staging = (
+        await db.execute(
+            select(EmailVerification).where(
+                EmailVerification.email == reset_in.email,
+                EmailVerification.purpose == "RESET_PASSWORD",
+            )
+        )
+    ).scalar_one_or_none()
+
+    if not staging:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset request.",
+        )
+
+    now = datetime.now(UTC)
+    expires_at = (
+        staging.expires_at.replace(tzinfo=UTC)
+        if staging.expires_at.tzinfo is None
+        else staging.expires_at
+    )
+    if now > expires_at:
+        await db.delete(staging)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset OTP has expired.",
+        )
+
+    input_otp_hash = await asyncio.to_thread(hash_otp, reset_in.otp)
+    if input_otp_hash != staging.otp_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OTP.",
+        )
+
+    user = (
+        await db.execute(select(User).where(User.email == reset_in.email))
+    ).scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active user account not found.",
+        )
+
+    user.password_hash = await asyncio.to_thread(hash_password, reset_in.new_password)
+    await db.delete(staging)
+    await db.commit()
+
+
+# ==========================================
+#  ADMIN DEACTIVATE AGENT & RELEASE TICKETS
+# ==========================================
+
+
+async def deactivate_agent_account(
+    db: AsyncSession,
+    agent_id: UUID,
+) -> AgentStatusResponse:
+    """Deactivate an agent and return active tickets to the open pool."""
+    agent = (
+        await db.execute(select(User).where(User.id == agent_id))
+    ).scalar_one_or_none()
+
+    if not agent or agent.role != "agent":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Support agent not found.",
+        )
+
+    if not agent.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Agent account is already deactivated.",
+        )
+
+    agent.is_active = False
+
+    # Release active assigned tickets back to the open pool.
+    release_stmt = (
+        update(Ticket)
+        .where(
+            Ticket.assigned_agent_id == agent.id,
+            Ticket.status.in_(["IN_PROGRESS", "REOPENED"]),
+        )
+        .values(
+            status="OPEN",
+            assigned_agent_id=None,
+            assigned_at=None,
+        )
+    )
+    result = await db.execute(release_stmt)
+    released_count = getattr(result, "rowcount", 0) or 0
+
+    await db.commit()
+    await db.refresh(agent)
+
+    return AgentStatusResponse(
+        id=str(agent.id),
+        name=agent.name,
+        email=agent.email,
+        role=agent.role,
+        is_active=agent.is_active,
+        released_tickets_count=released_count,
+        message=f"Agent deactivated and {released_count} active ticket(s) returned to open pool.",
+    )

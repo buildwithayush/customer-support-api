@@ -61,12 +61,13 @@ def captured_emails(monkeypatch) -> list[dict]:
     """
     sent_messages: list[dict] = []
 
-    def mock_send_otp_email(recipient_email: str, otp: str, user_name: str) -> None:
+    def mock_send_otp_email(recipient_email: str, otp: str, user_name: str, purpose: str = "REGISTER_CUSTOMER") -> None:
         sent_messages.append(
             {
                 "email": recipient_email,
                 "otp": otp,
                 "name": user_name,
+                "purpose": purpose,
             }
         )
 

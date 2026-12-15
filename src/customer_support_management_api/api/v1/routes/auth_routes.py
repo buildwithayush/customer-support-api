@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 
@@ -14,9 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.core.database import get_db
 from customer_support_management_api.schemas.auth_schema import (
+    AgentAcceptInviteRequest,
+    AgentInviteRequest,
+    AgentStatusResponse,
     CustomerLoginRequest,
     CustomerRegisterRequest,
     CustomerRegisterResponse,
+    ForgotPasswordRequest,
+    GenericMessageResponse,
+    ResetPasswordRequest,
     TokenResponse,
     UserPublicResponse,
     VerifyEmailRequest,
@@ -195,3 +203,90 @@ async def admin_dashboard(
         role=current_admin.role,
         email_verified=current_admin.email_verified,
     )
+
+
+@router.post(
+    "/admin/agents/invite",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Invite a new support agent via email OTP (Admin Only)",
+)
+async def invite_support_agent(
+    invite_in: AgentInviteRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_admin: User = Depends(require_roles("admin")),  # noqa: B008
+):
+    staging, plain_otp = await auth_service.invite_agent_staging(db, invite_in)
+    background_tasks.add_task(
+        send_otp_email,
+        recipient_email=staging.email,
+        otp=plain_otp,
+        user_name=staging.name,
+        purpose="AGENT_INVITE",
+    )
+    return GenericMessageResponse(message=f"Agent invitation sent to {staging.email}.")
+
+@router.post(
+    "/agents/accept-invite",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Verify invite OTP and set password to activate agent account",
+)
+async def accept_agent_invitation(
+    accept_in: AgentAcceptInviteRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    return await auth_service.accept_agent_invite(db, accept_in)
+
+@router.post(
+    "/forgot-password",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Request a 6-digit password reset OTP",
+)
+async def forgot_password(
+    forgot_in: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    user, plain_otp = await auth_service.request_password_reset(db, forgot_in)
+    if user and plain_otp:
+        background_tasks.add_task(
+            send_otp_email,
+            recipient_email=user.email,
+            otp=plain_otp,
+            user_name=user.name,
+            purpose="RESET_PASSWORD",
+        )
+    return GenericMessageResponse(
+        message="If an active account exists with that email, a password reset OTP has been sent."
+    )
+
+@router.post(
+    "/reset-password",
+    response_model=GenericMessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify OTP and set a new password",
+)
+async def reset_password(
+    reset_in: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    await auth_service.reset_user_password(db, reset_in)
+    return GenericMessageResponse(
+        message="Password has been reset successfully. You can now log in."
+    )
+
+@router.patch(
+    "/admin/agents/{agent_id}/deactivate",
+    response_model=AgentStatusResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Deactivate a support agent and release their active tickets (Admin Only)",
+)
+async def deactivate_agent(
+    agent_id: UUID,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_admin: User = Depends(require_roles("admin")),  # noqa: B008
+):
+    return await auth_service.deactivate_agent_account(db, agent_id)

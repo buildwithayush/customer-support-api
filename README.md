@@ -3,11 +3,13 @@
 > Async-first support ticket backend built with **FastAPI**, **PostgreSQL 17**, **SQLAlchemy 2.0**, **MinIO (S3)**, and **Mailpit** — featuring OTP-staged authentication, RBAC, atomic ticket workflows, automated CI tests, and Locust load benchmarks.
 
 ![Release](https://img.shields.io/badge/release-v1.0.0-0ea5e9?style=flat-square)
+![CI](https://github.com/buildwithayush/customer-support-api/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Tests](https://img.shields.io/badge/Tests-Pytest%20%7C%20Locust-34d399?style=flat-square)
+
 
 ---
 

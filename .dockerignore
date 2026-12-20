@@ -1,0 +1,29 @@
+# Python/Git files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.git/
+.gitignore
+
+# Virtual Environments (Local venv Docker ke andar nahi jaani chahiye, container ka apna python hota hai)
+.venv/
+env/
+venv/
+
+# Testing & Cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables (Agar aap production me compose file ya secrets se bhejte hain)
+.env
+
+# IDE files
+.vscode/
+.idea/
+
+# Docker related
+Dockerfile
+docker-compose.yml
+README.md

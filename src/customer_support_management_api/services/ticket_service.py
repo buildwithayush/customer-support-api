@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload
 
 from customer_support_management_api.models.ticket_model import Ticket
 from customer_support_management_api.models.user_model import User
@@ -151,11 +151,23 @@ def _to_admin_response(
     )
 
 
-def _ticket_with_relations_query():
+def _customer_ticket_query():
     return select(Ticket).options(
-        selectinload(Ticket.customer),
-        selectinload(Ticket.assigned_agent),
-        selectinload(Ticket.closed_by_admin),
+        joinedload(Ticket.assigned_agent),
+    )
+
+
+def _agent_ticket_query():
+    return select(Ticket).options(
+        joinedload(Ticket.customer),
+    )
+
+
+def _admin_ticket_query():
+    return select(Ticket).options(
+        joinedload(Ticket.customer),
+        joinedload(Ticket.assigned_agent),
+        joinedload(Ticket.closed_by_admin),
     )
 
 
@@ -198,8 +210,8 @@ async def create_customer_ticket(
             await delete_ticket_images(uploaded_paths, bucket_name=bucket_name)
         raise
 
-    query = _ticket_with_relations_query().where(Ticket.id == new_ticket.id)
-    saved_ticket = (await db.execute(query)).scalar_one()
+    query = _customer_ticket_query().where(Ticket.id == new_ticket.id)
+    saved_ticket = (await db.execute(query)).unique().scalar_one()
     return _to_customer_response(saved_ticket, bucket_name)
 
 
@@ -211,13 +223,13 @@ async def get_customer_tickets(
     bucket_name: str | None = None,
 ) -> list[CustomerTicketResponse]:
     query = (
-        _ticket_with_relations_query()
+        _customer_ticket_query()
         .where(Ticket.customer_id == customer_id)
         .order_by(Ticket.created_at.desc())
         .offset(skip)
         .limit(limit)
     )
-    tickets = (await db.execute(query)).scalars().all()
+    tickets = (await db.execute(query)).unique().scalars().all()
     return [_to_customer_response(t, bucket_name) for t in tickets]
 
 
@@ -227,11 +239,11 @@ async def get_customer_ticket_detail(
     customer_id: UUID,
     bucket_name: str | None = None,
 ) -> CustomerTicketResponse:
-    query = _ticket_with_relations_query().where(
+    query = _customer_ticket_query().where(
         Ticket.id == ticket_id,
         Ticket.customer_id == customer_id,
     )
-    ticket = (await db.execute(query)).scalar_one_or_none()
+    ticket = (await db.execute(query)).unique().scalar_one_or_none()
     if not ticket:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -253,7 +265,7 @@ async def get_unassigned_ticket_pool(
 ) -> list[AgentTicketResponse]:
     """Show only tickets that have not been assigned to any agent."""
     query = (
-        _ticket_with_relations_query()
+        _agent_ticket_query()
         .where(
             Ticket.assigned_agent_id.is_(None),
             Ticket.status == TicketStatus.OPEN.value,
@@ -262,7 +274,7 @@ async def get_unassigned_ticket_pool(
         .offset(skip)
         .limit(limit)
     )
-    tickets = (await db.execute(query)).scalars().all()
+    tickets = (await db.execute(query)).unique().scalars().all()
     return [_to_agent_response(t, bucket_name) for t in tickets]
 
 
@@ -275,13 +287,13 @@ async def get_agent_assigned_tickets(
 ) -> list[AgentTicketResponse]:
     """Get the agent's assigned tickets (IN_PROGRESS, REOPENED, or PROCESSED)."""
     query = (
-        _ticket_with_relations_query()
+        _agent_ticket_query()
         .where(Ticket.assigned_agent_id == agent_id)
         .order_by(Ticket.assigned_at.desc())
         .offset(skip)
         .limit(limit)
     )
-    tickets = (await db.execute(query)).scalars().all()
+    tickets = (await db.execute(query)).unique().scalars().all()
     return [_to_agent_response(t, bucket_name) for t in tickets]
 
 
@@ -327,8 +339,8 @@ async def assign_ticket_to_agent(
 
     await db.commit()
 
-    refreshed_query = _ticket_with_relations_query().where(Ticket.id == ticket.id)
-    updated_ticket = (await db.execute(refreshed_query)).scalar_one()
+    refreshed_query = _agent_ticket_query().where(Ticket.id == ticket.id)
+    updated_ticket = (await db.execute(refreshed_query)).unique().scalar_one()
     return _to_agent_response(updated_ticket, bucket_name)
 
 
@@ -397,8 +409,8 @@ async def resolve_ticket_by_agent(
     if old_resolution_images:
         await delete_ticket_images(old_resolution_images, bucket_name=bucket_name)
 
-    refreshed_query = _ticket_with_relations_query().where(Ticket.id == ticket.id)
-    updated_ticket = (await db.execute(refreshed_query)).scalar_one()
+    refreshed_query = _agent_ticket_query().where(Ticket.id == ticket.id)
+    updated_ticket = (await db.execute(refreshed_query)).unique().scalar_one()
     return _to_agent_response(updated_ticket, bucket_name)
 
 
@@ -415,12 +427,12 @@ async def get_all_tickets_for_admin(
     bucket_name: str | None = None,
 ) -> list[AdminTicketResponse]:
     """Allow the admin to view all tickets, agents, and proof images."""
-    query = _ticket_with_relations_query()
+    query = _admin_ticket_query()
     if status_filter:
         query = query.where(Ticket.status == status_filter.value)
 
     query = query.order_by(Ticket.created_at.desc()).offset(skip).limit(limit)
-    tickets = (await db.execute(query)).scalars().all()
+    tickets = (await db.execute(query)).unique().scalars().all()
     return [_to_admin_response(t, bucket_name) for t in tickets]
 
 
@@ -432,13 +444,13 @@ async def get_closed_tickets_for_admin(
 ) -> list[AdminTicketResponse]:
     """Return only CLOSED tickets in ascending order by `closed_at`."""
     query = (
-        _ticket_with_relations_query()
+        _admin_ticket_query()
         .where(Ticket.status == TicketStatus.CLOSED.value)
         .order_by(Ticket.closed_at.asc())
         .offset(skip)
         .limit(limit)
     )
-    tickets = (await db.execute(query)).scalars().all()
+    tickets = (await db.execute(query)).unique().scalars().all()
     return [_to_admin_response(t, bucket_name) for t in tickets]
 
 
@@ -476,6 +488,6 @@ async def review_processed_ticket_by_admin(
 
     await db.commit()
 
-    refreshed_query = _ticket_with_relations_query().where(Ticket.id == ticket.id)
-    updated_ticket = (await db.execute(refreshed_query)).scalar_one()
+    refreshed_query = _admin_ticket_query().where(Ticket.id == ticket.id)
+    updated_ticket = (await db.execute(refreshed_query)).unique().scalar_one()
     return _to_admin_response(updated_ticket, bucket_name)

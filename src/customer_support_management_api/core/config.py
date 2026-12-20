@@ -8,8 +8,8 @@ class Settings(BaseSettings):
     SECRET_KEY: str = ''
     ALGORITHM : str = ''
     ACCESS_TOKEN_EXPIRE_MINUTES : int = 60
-    DATABASE_POOL_SIZE: int = 20
-    DATABASE_MAX_OVERFLOW: int = 20
+    DATABASE_POOL_SIZE: int = 5
+    DATABASE_MAX_OVERFLOW: int = 5
     DATABASE_POOL_TIMEOUT: int = 30
 
     # Mail Settings
@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     STORAGE_TEST_BUCKET_NAME: str = "ticket-attachments-test"
     STORAGE_SECURE: bool = False
     STORAGE_REGION: str = "ap-south-1"
+
+    LOAD_TEST_PASSWORD: str = "LoadTestPass@123"
+    LOAD_DOMAIN: str = "@loadtest.dev"
+
+    CUSTOMER_COUNT: int = 30
+    AGENT_COUNT: int = 10
+    ADMIN_COUNT: int = 2
+    INITIAL_OPEN_TICKETS: int = 15
 
     model_config = SettingsConfigDict(env_file = '.env',extra='ignore')
 

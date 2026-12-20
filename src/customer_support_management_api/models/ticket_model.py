@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Sequence,
     String,
@@ -38,6 +39,9 @@ class Ticket(Base):
             "status IN ('OPEN', 'IN_PROGRESS', 'PROCESSED', 'CLOSED', 'REOPENED')",
             name="tickets_status_check",
         ),
+        Index("ix_tickets_pool", "status", "assigned_agent_id", "created_at"),
+        Index("ix_tickets_agent_queue", "assigned_agent_id", "assigned_at"),
+        Index("ix_tickets_customer_created", "customer_id", "created_at"),
     )
 
     # 1. Identity

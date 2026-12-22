@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     ADMIN_COUNT: int = 2
     INITIAL_OPEN_TICKETS: int = 15
 
+    # Storage Provider Switch: "minio" (local/dev/test) | "supabase" (prod)
+    STORAGE_PROVIDER: str = "minio"
+
+    SUPABASE_URL: str | None = None
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None
+    SUPABASE_STORAGE_BUCKET: str = "ticket-attachments"
+
     model_config = SettingsConfigDict(env_file = '.env',extra='ignore')
 
 settings = Settings()    

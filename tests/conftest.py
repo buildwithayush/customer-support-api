@@ -96,7 +96,9 @@ async def client():
 # 6. Isolated MinIO test bucket with automatic cleanup for every test
 @pytest.fixture(autouse=True)
 def isolate_test_minio_bucket():
+
     test_bucket = settings.STORAGE_TEST_BUCKET_NAME
+    assert internal_minio_client is not None
     if not internal_minio_client.bucket_exists(test_bucket):
         internal_minio_client.make_bucket(test_bucket)
 

@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Mail Settings
     MAIL_SERVER: str = "localhost"
     MAIL_PORT: int = 1025
-    MAIL_FROM: str = "noreply@supportdesk.local"
+    MAIL_FROM: str = "hii_from_ayush@gmail.com"
 
     # Email Provider Switch: "smtp" (local/Mailpit/test) | "brevo" (prod)
     EMAIL_PROVIDER: str = "smtp"
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # Brevo HTTP API (only required when EMAIL_PROVIDER="brevo")
     BREVO_API_KEY: str | None = None
     EMAIL_FROM_NAME: str = "Support Desk"
+    BREVO_API_URL: str= "https://api.brevo.com/v3/smtp/email"
 
     # MinIO S3 Settings
     STORAGE_ENDPOINT: str = "minio:9000"

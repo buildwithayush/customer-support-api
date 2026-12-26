@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
 
 from customer_support_management_api.api.v1.deps import get_current_user, require_roles
@@ -15,6 +15,7 @@ router = APIRouter()
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.core.database import get_db
+from customer_support_management_api.core.rate_limiter import limiter
 from customer_support_management_api.schemas.auth_schema import (
     AgentAcceptInviteRequest,
     AgentInviteRequest,
@@ -39,7 +40,9 @@ from customer_support_management_api.services import auth_service
     status_code=status.HTTP_201_CREATED,
     summary="Register a new customer (Pending Email Verification)",
 )
+@limiter.limit("5/minute")
 async def register_customer(
+    request: Request,
     register_in: CustomerRegisterRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -75,7 +78,9 @@ async def register_customer(
     status_code=status.HTTP_200_OK,
     summary="Verify OTP and complete registration (Returns JWT Access Token)",
 )
+@limiter.limit("10/minute")
 async def verify_email(
+    request: Request,
     verify_in: VerifyEmailRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ):
@@ -115,7 +120,9 @@ async def verify_email(
     status_code=status.HTTP_200_OK,
     summary="Login with email and password to get JWT",
 )
+@limiter.limit("10/minute")
 async def login(
+    request: Request,
     login_in: CustomerLoginRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ):
@@ -245,7 +252,9 @@ async def accept_agent_invitation(
     status_code=status.HTTP_200_OK,
     summary="Request a 6-digit password reset OTP",
 )
+@limiter.limit("5/minute")
 async def forgot_password(
+    request: Request,
     forgot_in: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -269,7 +278,9 @@ async def forgot_password(
     status_code=status.HTTP_200_OK,
     summary="Verify OTP and set a new password",
 )
+@limiter.limit("5/minute")
 async def reset_password(
+    request: Request,
     reset_in: ResetPasswordRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ):

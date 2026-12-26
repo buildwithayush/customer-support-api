@@ -11,6 +11,7 @@ from sqlalchemy.pool import NullPool
 from customer_support_management_api.api.v1.routes import auth_routes
 from customer_support_management_api.core.config import settings
 from customer_support_management_api.core.database import Base, get_db
+from customer_support_management_api.core.rate_limiter import limiter
 from customer_support_management_api.core.security import (
     create_access_token,
     hash_password,
@@ -20,6 +21,9 @@ from customer_support_management_api.models.user_model import User
 from customer_support_management_api.services.storage_service import (
     internal_minio_client,
 )
+
+# Disable in-memory rate limits for tests; rate-limit tests can enable them explicitly.
+limiter.enabled = False
 
 # 1. Isolated test engine
 test_engine = create_async_engine(

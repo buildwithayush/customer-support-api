@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str | None = None
     SUPABASE_STORAGE_BUCKET: str = "ticket-attachments"
 
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
+
     model_config = SettingsConfigDict(env_file = '.env',extra='ignore')
 
 settings = Settings()    

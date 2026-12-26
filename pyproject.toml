@@ -26,6 +26,7 @@ dependencies = [
     "minio>=7.2.20",
     "pillow>=13.0.0",
     "python-multipart>=0.0.34",
+    "slowapi>=0.1.10",
 ]
 
 [project.scripts]

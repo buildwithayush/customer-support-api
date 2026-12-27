@@ -18,16 +18,19 @@ ENV PYTHONPATH=/app/src
 # Copy dependency definition files first for optimal Docker layer caching
 COPY pyproject.toml uv.lock ./
 
-# Install dependencies (including dev dependencies for testing) without installing the project itself yet
-RUN uv sync --frozen --no-install-project
+# Set INSTALL_DEV=true for local Compose; production defaults to no dev dependencies.
+ARG INSTALL_DEV=false
+RUN if [ "$INSTALL_DEV" = "true" ]; then \
+      uv sync --frozen --no-install-project; \
+    else \
+      uv sync --frozen --no-dev --no-install-project; \
+    fi
 
-# Copy the rest of the application code into the container
 COPY . .
 
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Expose the port the FastAPI app runs on
 EXPOSE 8000
 
-# Start the application using Uvicorn
-CMD ["uvicorn", "customer_support_management_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Use Railway's PORT and allow worker count to be configured.
+CMD ["sh", "-c", "exec uvicorn customer_support_management_api.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${UVICORN_WORKERS:-2}"]

@@ -1,14 +1,24 @@
 # Customer Support & Ticket Management API
 
-> Async-first support ticket backend built with **FastAPI**, **PostgreSQL 17**, **SQLAlchemy 2.0**, swappable **Storage (MinIO / Supabase)** & **Email (Mailpit / Brevo)** providers — featuring OTP-staged authentication, RBAC, atomic ticket workflows, Cloudflare-aware rate limiting, structured request logging, automated CI tests, and Locust load benchmarks.
+> Async-first support ticket backend built with **FastAPI**, **PostgreSQL 17**, **SQLAlchemy 2.0**, and swappable **Storage (MinIO / Supabase)** & **Email (Mailpit / Brevo)** providers — deployed on **Railway** with OTP-staged authentication, RBAC, atomic ticket workflows, Cloudflare-aware rate limiting, structured request logging, 71 automated CI tests, and Locust load benchmarks.
 
-![Release](https://img.shields.io/badge/release-v1.0.0-0ea5e9?style=flat-square)
+[![Live API](https://img.shields.io/badge/Live%20API-Online-brightgreen?style=for-the-badge)](https://buildwithayush-support-api.up.railway.app/docs)
+[![Swagger Docs](https://img.shields.io/badge/Swagger-Docs-85EA2D?style=for-the-badge&logo=swagger&logoColor=black)](https://buildwithayush-support-api.up.railway.app/docs)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
+![Brevo](https://img.shields.io/badge/Brevo-0B996E?style=for-the-badge&logo=brevo&logoColor=white)
+![Release](https://img.shields.io/badge/release-v1.2.0-0ea5e9?style=flat-square)
 ![CI](https://github.com/buildwithayush/customer-support-api/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Tests](https://img.shields.io/badge/Tests-71%20Pytest%20%7C%20Locust-34d399?style=flat-square)
+
+
+---
+
+
+> **Live Demo:** [Swagger Docs](https://buildwithayush-support-api.up.railway.app/docs) · [Health Check](https://buildwithayush-support-api.up.railway.app/health)
 
 
 ---
@@ -23,7 +33,7 @@
 
 ---
 
-## Core Features (`v1.1.0`)
+## Core Features (`v1.2.0`)
 
 - **Authentication & OTP Staging:** Unified `email_verifications` staging table (`REGISTER_CUSTOMER`, `AGENT_INVITE`, `RESET_PASSWORD`, `DELETE_ACCOUNT`), expiring 6-digit OTP hashes, Argon2id password hashing, and stateless JWT (`HTTPBearer`).
 - **Role-Based Access Control (RBAC):** Fine-grained permissions across `customer`, `agent`, and `admin` roles, initial super-admin seeding, and instant `is_active` session revocation.
@@ -33,6 +43,7 @@
   - **`StorageProvider`:** MinIO S3 (local/dev/CI) or **Supabase Storage** (production REST API via `httpx`) — with MIME/size validation and Pillow WebP compression.
   - **`EmailProvider`:** Mailpit SMTP (local/dev/CI) or **Brevo v3 HTTP API** (production).
 - **Observability & Production Hardening:** Explicit `CORS_ORIGINS` middleware (no wildcard credentials), non-spammy single-line request logging middleware (`X-Request-ID` + `duration_ms`), and Cloudflare-aware (`CF-Connecting-IP`) `slowapi` rate limiting on sensitive auth endpoints.
+- **Production Deployment:** Deployed on **Railway** using a lean `--no-dev` Docker image with dynamic `${PORT}`, configurable Uvicorn workers, `/health` check probe, **Supabase** (Postgres Session Pooler + Storage), and **Brevo v3** email API.
 
 ---
 
@@ -141,11 +152,4 @@ Set the provider values in `.env` for your environment:
   ```
 
 ---
-
-## Roadmap (`v1.2.0`)
-
-- [ ] Production deployment on **Railway** (Supabase Postgres Session Pooler, Supabase Storage & Brevo)
-- [ ] **Cloudflare** edge DNS, HTTPS & proxy setup (`CF-Connecting-IP` ready)
-- [ ] Live API URL & deployment notes added to docs
-
-> Optional future upgrades: Sentry error monitoring & Redis-backed rate limiting when scaling beyond 2 workers
+> **Future Upgrades:** Custom domain with Cloudflare edge DNS/HTTPS, Sentry error monitoring, and Redis-backed rate limiting when scaling beyond 2 workers.

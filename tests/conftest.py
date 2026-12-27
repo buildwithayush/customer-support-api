@@ -18,6 +18,7 @@ from customer_support_management_api.core.security import (
 )
 from customer_support_management_api.main import app
 from customer_support_management_api.models.user_model import User
+from customer_support_management_api.services import auth_service
 from customer_support_management_api.services.storage_service import (
     internal_minio_client,
 )
@@ -76,6 +77,7 @@ def captured_emails(monkeypatch) -> list[dict]:
         )
 
     monkeypatch.setattr(auth_routes, "send_otp_email", mock_send_otp_email)
+    monkeypatch.setattr(auth_service, "send_otp_email", mock_send_otp_email)
     return sent_messages
 
 

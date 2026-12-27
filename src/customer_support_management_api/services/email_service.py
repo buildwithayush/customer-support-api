@@ -55,6 +55,17 @@ def _build_otp_message(
         )
         return subject, body
 
+    if purpose == "DELETE_ACCOUNT":
+        subject = "Support Desk - Confirm Account Deletion"
+        body = (
+            f"Hi {user_name},\n\n"
+            f"We received a request to permanently delete your Support Desk account.\n"
+            f"Your Account Deletion OTP is: {otp}\n\n"
+            f"This code expires in 10 minutes. If you did not request this, "
+            f"please ignore this email and secure your account.\n"
+        )
+        return subject, body
+    
     subject = "Welcome to Support Desk - Verify Your Email"
     body = (
         f"Hi {user_name},\n\n"
@@ -62,6 +73,8 @@ def _build_otp_message(
         "This code expires in 10 minutes.\n"
     )
     return subject, body
+
+
 
 
 def send_otp_email(

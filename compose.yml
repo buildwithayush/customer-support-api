@@ -1,6 +1,9 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_DEV: "true"
     container_name: ticket_support_api
     restart: unless-stopped
     command: ["python", "-m", "uvicorn", "customer_support_management_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

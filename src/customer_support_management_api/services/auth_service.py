@@ -1,9 +1,10 @@
 import asyncio
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from fastapi import BackgroundTasks, HTTPException, status
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.core.config import settings
@@ -26,6 +27,7 @@ from customer_support_management_api.schemas.auth_schema import (
     TokenResponse,
     VerifyEmailRequest,
 )
+from customer_support_management_api.services.email_service import send_otp_email
 
 
 async def register_customer_staging(
@@ -435,3 +437,129 @@ async def deactivate_agent_account(
         released_tickets_count=released_count,
         message=f"Agent deactivated and {released_count} active ticket(s) returned to open pool.",
     )
+
+
+async def request_account_deletion(
+    db: AsyncSession,
+    current_user: User,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    """Send a six-digit DELETE_ACCOUNT OTP to the logged-in user's email address."""
+    otp = generate_otp()
+    otp_hashed = hash_otp(otp)
+    expires_at = datetime.now(UTC) + timedelta(minutes=10)
+
+    existing = (
+        await db.execute(
+            select(EmailVerification).where(
+                EmailVerification.email == current_user.email
+            )
+        )
+    ).scalar_one_or_none()
+
+    if existing:
+        existing.name = current_user.name
+        existing.purpose = "DELETE_ACCOUNT"
+        existing.role = (
+            current_user.role
+            if current_user.role in ("customer", "agent")
+            else "customer"
+        )
+        existing.password_hash = ""
+        existing.otp_hash = otp_hashed
+        existing.expires_at = expires_at
+    else:
+        db.add(
+            EmailVerification(
+                email=current_user.email,
+                name=current_user.name,
+                purpose="DELETE_ACCOUNT",
+                role=current_user.role
+                if current_user.role in ("customer", "agent")
+                else "customer",
+                password_hash="",
+                otp_hash=otp_hashed,
+                expires_at=expires_at,
+            )
+        )
+
+    await db.commit()
+
+    background_tasks.add_task(
+        send_otp_email,
+        recipient_email=current_user.email,
+        otp=otp,
+        user_name=current_user.name,
+        purpose="DELETE_ACCOUNT",
+    )
+
+    return {"message": "Verification OTP sent to your registered email."}
+
+
+async def confirm_account_deletion(
+    db: AsyncSession,
+    current_user: User,
+    otp: str,
+) -> dict:
+    """
+    Verify the OTP and atomically soft-delete and anonymize the user:
+    - Set `is_active = False` to block existing JWTs.
+    - Anonymize PII by replacing the email and name and randomizing the password.
+    - Return an agent's active tickets to the OPEN pool.
+    - Delete the `email_verifications` staging record.
+    """
+    record = (
+        await db.execute(
+            select(EmailVerification).where(
+                EmailVerification.email == current_user.email,
+                EmailVerification.purpose == "DELETE_ACCOUNT",
+            )
+        )
+    ).scalar_one_or_none()
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No pending account deletion request found.",
+        )
+
+    if datetime.now(UTC) > record.expires_at:
+        await db.delete(record)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP has expired. Please request a new one.",
+        )
+
+    if hash_otp(otp) != record.otp_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid OTP.",
+        )
+
+    # Return the agent's active tickets to the pool when deleting their account.
+    if current_user.role == "agent":
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.assigned_agent_id == current_user.id,
+                Ticket.status.in_(("IN_PROGRESS", "REOPENED")),
+            )
+            .values(
+                status="OPEN",
+                assigned_agent_id=None,
+                assigned_at=None,
+            )
+        )
+
+    # Soft-delete and anonymize PII to preserve ticket history and foreign keys.
+    current_user.is_active = False
+    current_user.name = "Deleted User"
+    current_user.email = f"deleted_{current_user.id}@deleted.local"
+    current_user.password_hash = hash_password(secrets.token_urlsafe(32))
+
+    # Consume staging OTP record
+    await db.execute(delete(EmailVerification).where(EmailVerification.id == record.id))
+
+    await db.commit()
+    return {"message": "Your account has been permanently deleted."}

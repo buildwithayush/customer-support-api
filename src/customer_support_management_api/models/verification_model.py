@@ -13,7 +13,7 @@ class EmailVerification(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('REGISTER_CUSTOMER', 'AGENT_INVITE', 'RESET_PASSWORD')",
+            "purpose IN ('REGISTER_CUSTOMER', 'AGENT_INVITE', 'RESET_PASSWORD','DELETE_ACCOUNT')",
             name="email_verifications_purpose_check",
         ),
         CheckConstraint(

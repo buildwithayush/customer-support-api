@@ -11,15 +11,20 @@ from sqlalchemy.pool import NullPool
 from customer_support_management_api.api.v1.routes import auth_routes
 from customer_support_management_api.core.config import settings
 from customer_support_management_api.core.database import Base, get_db
+from customer_support_management_api.core.rate_limiter import limiter
 from customer_support_management_api.core.security import (
     create_access_token,
     hash_password,
 )
 from customer_support_management_api.main import app
 from customer_support_management_api.models.user_model import User
+from customer_support_management_api.services import auth_service
 from customer_support_management_api.services.storage_service import (
     internal_minio_client,
 )
+
+# Disable in-memory rate limits for tests; rate-limit tests can enable them explicitly.
+limiter.enabled = False
 
 # 1. Isolated test engine
 test_engine = create_async_engine(
@@ -72,6 +77,7 @@ def captured_emails(monkeypatch) -> list[dict]:
         )
 
     monkeypatch.setattr(auth_routes, "send_otp_email", mock_send_otp_email)
+    monkeypatch.setattr(auth_service, "send_otp_email", mock_send_otp_email)
     return sent_messages
 
 
@@ -96,7 +102,9 @@ async def client():
 # 6. Isolated MinIO test bucket with automatic cleanup for every test
 @pytest.fixture(autouse=True)
 def isolate_test_minio_bucket():
+
     test_bucket = settings.STORAGE_TEST_BUCKET_NAME
+    assert internal_minio_client is not None
     if not internal_minio_client.bucket_exists(test_bucket):
         internal_minio_client.make_bucket(test_bucket)
 

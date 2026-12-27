@@ -1,6 +1,6 @@
 # Customer Support & Ticket Management API
 
-> Async-first support ticket backend built with **FastAPI**, **PostgreSQL 17**, **SQLAlchemy 2.0**, **MinIO (S3)**, and **Mailpit** — featuring OTP-staged authentication, RBAC, atomic ticket workflows, automated CI tests, and Locust load benchmarks.
+> Async-first support ticket backend built with **FastAPI**, **PostgreSQL 17**, **SQLAlchemy 2.0**, swappable **Storage (MinIO / Supabase)** & **Email (Mailpit / Brevo)** providers — featuring OTP-staged authentication, RBAC, atomic ticket workflows, Cloudflare-aware rate limiting, structured request logging, automated CI tests, and Locust load benchmarks.
 
 ![Release](https://img.shields.io/badge/release-v1.0.0-0ea5e9?style=flat-square)
 ![CI](https://github.com/buildwithayush/customer-support-api/actions/workflows/ci.yml/badge.svg)
@@ -8,7 +8,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-Pytest%20%7C%20Locust-34d399?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-71%20Pytest%20%7C%20Locust-34d399?style=flat-square)
 
 
 ---
@@ -21,13 +21,18 @@
 
 ---
 
-## Core Features (`v1.0.0`)
+---
 
-- **Authentication & OTP Staging:** Customer signup with a unified `email_verifications` staging table, expiring 6-digit OTP hashes, Argon2id password hashing, and stateless JWT (`HTTPBearer`).
-- **Role-Based Access Control (RBAC):** Fine-grained permissions across `customer`, `agent`, and `admin` roles, including initial super-admin seeding and `is_active` account revocation.
-- **User Lifecycle & Onboarding:** Admin-driven agent invitations, forgot/reset password OTP flows, and agent soft-deactivation that automatically releases active tickets back to the `OPEN` pool.
-- **Ticket Workflow & Integrity:** Complete lifecycle (`OPEN` → `IN_PROGRESS` → `PROCESSED` → `CLOSED` / `REOPENED`), 5-ticket active quota per agent, IDOR protection, and race-safe assignment handling.
-- **Object Storage Pipeline:** Async image uploads with MIME/size validation, Pillow WebP compression, and MinIO dual-client presigned URLs.
+## Core Features (`v1.1.0`)
+
+- **Authentication & OTP Staging:** Unified `email_verifications` staging table (`REGISTER_CUSTOMER`, `AGENT_INVITE`, `RESET_PASSWORD`, `DELETE_ACCOUNT`), expiring 6-digit OTP hashes, Argon2id password hashing, and stateless JWT (`HTTPBearer`).
+- **Role-Based Access Control (RBAC):** Fine-grained permissions across `customer`, `agent`, and `admin` roles, initial super-admin seeding, and instant `is_active` session revocation.
+- **User Lifecycle & Account Deletion:** Admin-driven agent invites, forgot/reset password OTP flows, admin soft-deactivation, and self-service **OTP-verified account deletion** (`DELETE /api/v1/auth/me`) with PII anonymization and automatic release of active agent tickets back to the `OPEN` pool.
+- **Ticket Workflow & Integrity:** Full lifecycle (`OPEN` → `IN_PROGRESS` → `PROCESSED` → `CLOSED` / `REOPENED`), 5-ticket active quota per agent, IDOR protection, and race-safe assignment handling.
+- **Swappable Provider Abstractions:**
+  - **`StorageProvider`:** MinIO S3 (local/dev/CI) or **Supabase Storage** (production REST API via `httpx`) — with MIME/size validation and Pillow WebP compression.
+  - **`EmailProvider`:** Mailpit SMTP (local/dev/CI) or **Brevo v3 HTTP API** (production).
+- **Observability & Production Hardening:** Explicit `CORS_ORIGINS` middleware (no wildcard credentials), non-spammy single-line request logging middleware (`X-Request-ID` + `duration_ms`), and Cloudflare-aware (`CF-Connecting-IP`) `slowapi` rate limiting on sensitive auth endpoints.
 
 ---
 
@@ -55,22 +60,26 @@ Load tested against isolated local Docker infrastructure (`ticket_test_db` + `ti
 │       ├── api/
 │       │   └── v1/
 │       │       ├── routes/
-│       │       │   ├── auth_routes.py    # Auth, OTP, login & user lifecycle routes
+│       │       │   ├── auth_routes.py    # Auth, OTP, login & account lifecycle routes
 │       │       │   └── ticket_routes.py  # Customer, agent & admin ticket routes
 │       │       ├── deps.py               # Auth, DB & RBAC dependencies
 │       │       └── router.py             # API v1 router aggregation
-│       ├── core/                         # Config, async DB engine, security/JWT
+│       ├── core/                         # Config, async DB, security/JWT, logging, rate limiter
 │       ├── models/                       # SQLAlchemy ORM models
 │       ├── schemas/                      # Pydantic v2 request/response schemas
-│       ├── services/                     # Auth, ticket, user, email & MinIO services
+│       ├── services/
+│       │   ├── email/                    # EmailProvider contract (SMTP / Brevo)
+│       │   ├── storage/                  # StorageProvider contract (MinIO / Supabase)
+│       │   └── ...                       # Auth, ticket, user, email & storage services
 │       ├── __init__.py
-│       └── main.py                       # FastAPI app entrypoint & lifespan hooks
-├── tests/                                # Pytest-asyncio suite (auth, tickets, RBAC, IDOR)
-├── .env.example                          # Environment variables template
+│       └── main.py                       # FastAPI entrypoint, middleware stack & lifespan
+├── tests/                                # Pytest-asyncio suite (auth, tickets, RBAC, deletion)
+├── .env.example                          # Documented environment variables template
 ├── alembic.ini                           # Alembic configuration
-├── architecture.svg                      # Animated system architecture diagram
+├── ARCHITECTURE.md                       # Detailed system design & Mermaid diagrams
+├── architecture.svg                      # High-level system architecture diagram
 ├── compose.yml                           # API, PostgreSQL 17, MinIO & Mailpit stack
-├── Dockerfile                            # Multi-stage Docker build
+├── Dockerfile                            # Lean production build (Railway dynamic PORT)
 ├── pyproject.toml                        # Dependencies & pytest config
 └── uv.lock                               # Locked dependency versions
 
@@ -92,6 +101,16 @@ Load tested against isolated local Docker infrastructure (`ticket_test_db` + `ti
    ```bash
    docker compose exec api uv run alembic upgrade head
    ```
+
+### Switching Providers (`.env`)
+
+Set the provider values in `.env` for your environment:
+
+| Concern | Local / Dev / CI | Production |
+| :--- | :--- | :--- |
+| **Database** | Local PostgreSQL 17 (`ticket_db`) | Supabase Session Pooler (port `5432`) |
+| **Storage** | `STORAGE_PROVIDER=minio` | `STORAGE_PROVIDER=supabase` |
+| **Email** | `EMAIL_PROVIDER=smtp` (Mailpit) | `EMAIL_PROVIDER=brevo` (v3 HTTP API) |
 
 ### Local Service Ports
 | Service | URL |
@@ -123,9 +142,10 @@ Load tested against isolated local Docker infrastructure (`ticket_test_db` + `ti
 
 ---
 
-## Roadmap (`v1.1.0`)
+## Roadmap (`v1.2.0`)
 
-- [ ] `StorageProvider` abstraction (MinIO for local/testing, **Supabase Storage** for production)
-- [ ] `EmailProvider` abstraction (Mailpit SMTP for local/testing, **Brevo** for production)
-- [ ] Structured logging & request correlation ID middleware
-- [ ] Rate limiting & production hardening
+- [ ] Production deployment on **Railway** (Supabase Postgres Session Pooler, Supabase Storage & Brevo)
+- [ ] **Cloudflare** edge DNS, HTTPS & proxy setup (`CF-Connecting-IP` ready)
+- [ ] Live API URL & deployment notes added to docs
+
+> Optional future upgrades: Sentry error monitoring & Redis-backed rate limiting when scaling beyond 2 workers

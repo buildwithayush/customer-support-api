@@ -1,6 +1,9 @@
+from collections.abc import Sequence
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from pydantic import WithJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from customer_support_management_api.api.v1.deps import require_roles
@@ -19,12 +22,23 @@ from customer_support_management_api.services import ticket_service
 
 router = APIRouter()
 
+ProblemImageUpload = Annotated[
+    UploadFile | Literal[""],
+    WithJsonSchema({"type": "string", "format": "binary"}),
+]
 
-def _clean_upload_files(files: list[UploadFile] | None) -> list[UploadFile]:
+
+def _clean_upload_files(
+    files: Sequence[ProblemImageUpload] | None,
+) -> list[UploadFile]:
     """Filter blank files received from Swagger UI or empty multipart inputs."""
     if not files:
         return []
-    return [f for f in files if f.filename and f.filename.strip()]
+    return [
+        file
+        for file in files
+        if not isinstance(file, str) and file.filename and file.filename.strip()
+    ]
 
 
 # ==========================================
@@ -40,7 +54,7 @@ def _clean_upload_files(files: list[UploadFile] | None) -> list[UploadFile]:
 )
 async def create_ticket(
     form_data: TicketCreateForm = Depends(TicketCreateForm.as_form),  # noqa: B008
-    problem_images: list[UploadFile] = File(  # noqa: B008
+    problem_images: list[ProblemImageUpload] = File(  # noqa: B008
         default=[],
         description="Optional problem screenshots (Max 2 images, JPEG/PNG/WEBP, max 5MB each)",
     ),

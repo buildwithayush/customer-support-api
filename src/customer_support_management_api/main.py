@@ -33,7 +33,7 @@ app = FastAPI(
     title="Customer Support Management Api",
     description="Backend API for customer support ticketing — ticket assignment, conversations, and RBAC.",
     lifespan=lifespan,
-    version="1.2.0"
+    version="1.2.1"
 )
 
 # Configure the SlowAPI rate limiter and a clean 429 response.

@@ -41,6 +41,27 @@ async def test_create_ticket_success_with_optional_image(
     assert saved_ticket.problem_images[0].endswith(".webp")
 
 
+async def test_create_ticket_with_empty_problem_image_placeholder(
+    client, create_actor
+):
+    """An empty text placeholder for the optional image field is ignored."""
+    _, headers = await create_actor("cust_no_image@example.com", role="customer")
+
+    res = await client.post(
+        "/api/v1/tickets/",
+        data={
+            "title": "Missing screenshot",
+            "description": "The issue details do not include a screenshot.",
+            "priority": "MEDIUM",
+        },
+        files=[("problem_images", (None, ""))],
+        headers=headers,
+    )
+
+    assert res.status_code == 201
+    assert res.json()["problem_image_urls"] == []
+
+
 async def test_create_ticket_without_token_rejected(client):
     """A ticket should not be created without an authentication header."""
     res = await client.post(
